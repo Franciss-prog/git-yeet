@@ -1,45 +1,106 @@
-#!/bin/bash
-MSG="$1"
+#!/usr/bin/env bash
 
-# validate the commit message
-[ -z "$MSG" ] && {
-  echo "Commit message required"
+set -e
+
+PROMPT='You generate conventional git commit messages from a git diff.
+
+Rules:
+- Format: <type>(<scope>): <short summary>
+- Summary: max 72 chars
+- Use lowercase
+- Use present tense
+- No period at the end
+- Output ONLY the commit message
+
+Types:
+feat
+fix
+chore
+docs
+style
+refactor
+test
+perf'
+
+# validate repo
+git rev-parse --git-dir >/dev/null 2>&1 || {
+  echo "Not a git repository"
   exit 1
 }
 
-# set the branch to current branch
+# set the commit stages in entire repository..
+git add -A
+
+# require staged files
+git diff --cached --quiet && {
+  echo "No staged changes"
+  exit 1
+}
+
+MSG="${1:-}"
+
+# generate commit message if none provided
+if [ -z "$MSG" ]; then
+  DIFF=$(git diff --cached)
+  BRANCH=$(git branch --show-current)
+
+  while true; do
+    MSG=$(printf "%s" "$DIFF" | opencode run "$PROMPT
+
+Current branch:
+$BRANCH")
+
+    echo
+    echo "Generated:"
+    echo "$MSG"
+    echo
+
+    read -rp "[Enter]=use | r=regen | e=edit | q=quit: " ACTION
+
+    case "${ACTION,,}" in
+    "")
+      break
+      ;;
+    r)
+      continue
+      ;;
+    e)
+      read -rp "Commit message: " MSG
+      break
+      ;;
+    q)
+      exit 0
+      ;;
+    esac
+  done
+fi
+
 BRANCH=$(git branch --show-current)
 BASE=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
 
-# get the user of the repo
-# commit first
-git add .
-git commit -m "$MSG" || exit 1
+echo
+echo "Committing:"
+echo "$MSG"
+echo
 
-# validate if the current branch is master or main
-if [ "$BRANCH" == "master" ] || [ "$BRANCH" == "main" ]; then
-  # automatically push the changes
-  echo "push the changes to origin $BRANCH"
+git commit -m "$MSG"
+
+if [[ "$BRANCH" == "main" || "$BRANCH" == "master" ]]; then
+  echo "Pushing to $BRANCH..."
   git push origin "$BRANCH"
   exit 0
 fi
 
-# push the changes to origin
 git push origin "$BRANCH"
 
-# create PR
 gh pr create \
   --base "$BASE" \
   --head "$BRANCH" \
   --title "$MSG" \
   --body "$MSG"
 
-# Ask user to merge PR
-read -rp "Do you want to merge the PR? [Y/n]: " MERGE_PR
+read -rp "Merge PR? [Y/n]: " MERGE
 
-if [[ -z "$MERGE_PR" || "$MERGE_PR" =~ ^[Yy]$ ]]; then
+if [[ -z "$MERGE" || "$MERGE" =~ ^[Yy]$ ]]; then
   gh pr merge --squash --delete-branch
-else
-  echo "Skipping Merging PR"
-  exit 0
 fi
