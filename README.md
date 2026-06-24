@@ -53,7 +53,7 @@ Commit messages follow the [Conventional Commits](https://www.conventionalcommit
 ### 1. Clone or copy the script
 
 ```bash
-curl -o git-yeet https://raw.githubusercontent.com/your-username/your-repo/main/git-yeet.sh
+git clone https://github.com/Franciss-prog/git-yeet.git
 ```
 
 Or copy the script content into a new file:
